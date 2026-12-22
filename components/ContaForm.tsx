@@ -63,6 +63,10 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
     setError(null)
 
     if (!nomeBanco.trim()) return setError('Informe o nome do banco.')
+    if (diaVencimento) {
+      const d = parseInt(diaVencimento)
+      if (!d || d < 1 || d > 31) return setError('O dia de vencimento deve ser entre 1 e 31.')
+    }
     if (compras.length === 0) return setError('Adicione ao menos uma compra.')
 
     for (const c of compras) {
@@ -155,6 +159,10 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
           </button>
         </div>
 
+        <p className="text-xs text-slate-400 -mt-1">
+          À vista? Deixe 1 de 1. As parcelas avançam sozinhas a cada mês.
+        </p>
+
         <div className="space-y-3">
           {compras.map((compra, idx) => (
             <div key={compra._key} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">
@@ -183,7 +191,7 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">Valor (R$)</Label>
+                  <Label className="text-xs">Valor da parcela (R$)</Label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">R$</span>
                     <Input
@@ -198,7 +206,7 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label className="text-xs">Parcela atual</Label>
+                    <Label className="text-xs">Parcela deste mês</Label>
                     <Input
                       type="number"
                       min={1}
@@ -209,7 +217,7 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs">Total</Label>
+                    <Label className="text-xs">De quantas</Label>
                     <Input
                       type="number"
                       min={1}

@@ -35,6 +35,8 @@ export interface Compra {
   valor: number
   parcela_atual: number
   total_parcelas: number
+  /** Mês (YYYY-MM-01) em que parcela_atual foi informada. Nulo em compras antigas. */
+  mes_inicio?: string | null
   created_at: string
 }
 

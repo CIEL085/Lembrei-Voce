@@ -6,7 +6,9 @@ import { useCompras } from '@/hooks/useCompras'
 import { ContaCard } from '@/components/ContaCard'
 import { BancoModal } from '@/components/BancoModal'
 import { formatCurrency } from '@/lib/utils'
-import { List, Loader2 } from 'lucide-react'
+import { toast } from '@/hooks/use-toast'
+import Link from 'next/link'
+import { List, Loader2, Plus } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Conta, Compra, CategoriaType } from '@/lib/types'
 import type { CompraInput } from '@/hooks/useCompras'
@@ -38,6 +40,7 @@ export default function ContasPage() {
     if (!selectedConta) return
     await deletarConta(selectedConta.id)
     setSelectedConta(null)
+    toast({ title: 'Banco removido' })
   }
 
   const handleDeleteCompra = async (id: string) => {
@@ -69,6 +72,13 @@ export default function ContasPage() {
 
       {/* Filtro por categoria */}
       <div className="flex gap-3">
+        <Link
+          href="/dashboard/adicionar"
+          className="order-last inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 transition-colors"
+        >
+          <Plus className="h-4 w-4" />
+          Nova conta
+        </Link>
         <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
           <SelectTrigger className="flex-1 max-w-xs">
             <SelectValue placeholder="Filtrar por categoria" />
@@ -113,7 +123,7 @@ export default function ContasPage() {
               )}
             </span>
             <div className="text-right">
-              <span className="text-xs text-slate-400 block">Total</span>
+              <span className="text-xs text-slate-400 block">Fatura deste mês</span>
               <span className="font-bold text-slate-900">{formatCurrency(totalFiltrado)}</span>
             </div>
           </div>

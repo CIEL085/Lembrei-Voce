@@ -40,6 +40,8 @@ create table if not exists compras (
   valor numeric(10,2) not null,
   parcela_atual integer not null default 1,
   total_parcelas integer not null default 1,
+  -- mês em que parcela_atual foi informada; as parcelas avançam a partir dele
+  mes_inicio date default date_trunc('month', now())::date,
   created_at timestamptz default now()
 );
 

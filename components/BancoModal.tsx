@@ -8,6 +8,7 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatCurrency, formatCurrencyInput, parseCurrency, proximoVencimento, diasParaVencer } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
+import { formatMesCurto, mesUltimaParcela, parcelaNoMes, progressoCompra, saldoDevedor, statusNoMes, totalNoMes } from '@/lib/parcelas'
 import type { Conta, Compra, CategoriaType } from '@/lib/types'
 import type { CompraInput } from '@/hooks/useCompras'
 import { X, Trash2, Plus, Loader2, CalendarDays, Pencil, Check } from 'lucide-react'
@@ -71,7 +72,7 @@ export function BancoModal({
         descricao: c.descricao,
         valorDisplay: formatCurrencyInput(String(Math.round(c.valor * 100))),
         valor: c.valor,
-        parcela_atual: String(c.parcela_atual),
+        parcela_atual: String(parcelaNoMes(c)),
         total_parcelas: String(c.total_parcelas),
       }
     }
@@ -148,12 +149,16 @@ export function BancoModal({
     }
 
     for (const [id, ec] of Object.entries(editCompras)) {
-      const { error } = await onAtualizarCompra(id, {
+      const original = compras.find((c) => c.id === id)
+      const parcela = parseInt(ec.parcela_atual) || 1
+      const dados: Partial<Compra> = {
         descricao: ec.descricao.trim(),
         valor: ec.valor,
-        parcela_atual: parseInt(ec.parcela_atual) || 1,
         total_parcelas: parseInt(ec.total_parcelas) || 1,
-      })
+      }
+      // Só regrava a parcela quando ela mudou, para não mexer no mês de referência à toa.
+      if (!original || parcela !== parcelaNoMes(original)) dados.parcela_atual = parcela
+      const { error } = await onAtualizarCompra(id, dados)
       if (error) {
         setSaving(false)
         toast({ title: 'Erro ao salvar compra', description: error, variant: 'destructive' })
@@ -195,19 +200,26 @@ export function BancoModal({
   }
 
   const handleDeleteCompra = async (id: string) => {
+    const compra = compras.find((c) => c.id === id)
+    if (!window.confirm(`Apagar a compra "${compra?.descricao ?? ''}"?`)) return
     setDeletingId(id)
     await onDeleteCompra(id)
     setDeletingId(null)
   }
 
   const handleDeleteConta = async () => {
+    const msg = compras.length > 0
+      ? `Apagar ${conta.nome_banco} e as ${compras.length} compra(s) dele?`
+      : `Apagar ${conta.nome_banco}?`
+    if (!window.confirm(msg)) return
     setDeletingConta(true)
     await onDeleteConta()
     setDeletingConta(false)
     onClose()
   }
 
-  const total = compras.reduce((sum, c) => sum + c.valor, 0)
+  const total = totalNoMes(compras)
+  const faltaPagar = compras.reduce((sum, c) => sum + saldoDevedor(c), 0)
 
   const vencimentoBadge = conta.dia_vencimento != null
     ? (() => {
@@ -354,7 +366,7 @@ export function BancoModal({
                   descricao: compra.descricao,
                   valorDisplay: formatCurrencyInput(String(Math.round(compra.valor * 100))),
                   valor: compra.valor,
-                  parcela_atual: String(compra.parcela_atual),
+                  parcela_atual: String(parcelaNoMes(compra)),
                   total_parcelas: String(compra.total_parcelas),
                 }
                 return (
@@ -422,8 +434,11 @@ export function BancoModal({
                 )
               }
 
-              const progresso = Math.round((compra.parcela_atual / compra.total_parcelas) * 100)
-              const quitada = compra.parcela_atual >= compra.total_parcelas
+              const progresso = progressoCompra(compra)
+              const status = statusNoMes(compra)
+              const quitada = status === 'quitada'
+              const parcela = parcelaNoMes(compra)
+              const ultima = status === 'ativa' && parcela === compra.total_parcelas
               return (
                 <div
                   key={compra.id}
@@ -434,15 +449,27 @@ export function BancoModal({
                       <p className="text-sm font-semibold text-slate-800 truncate">{compra.descricao}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-base font-bold text-slate-900">{formatCurrency(compra.valor)}</span>
-                        <span className="text-xs text-slate-400">
-                          parcela {compra.parcela_atual}/{compra.total_parcelas}
-                        </span>
+                        {!quitada && (
+                          <span className="text-xs text-slate-400">
+                            parcela {Math.max(1, parcela)}/{compra.total_parcelas}
+                          </span>
+                        )}
                         {quitada && (
                           <span className="text-xs font-semibold text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">
                             Quitada
                           </span>
                         )}
+                        {ultima && (
+                          <span className="text-xs font-semibold text-violet-600 bg-violet-100 px-1.5 py-0.5 rounded-full">
+                            Última parcela
+                          </span>
+                        )}
                       </div>
+                      {!quitada && compra.total_parcelas > 1 && (
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Falta {formatCurrency(saldoDevedor(compra))} · termina em {formatMesCurto(mesUltimaParcela(compra))}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -475,7 +502,7 @@ export function BancoModal({
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1 col-span-1">
-                  <Label className="text-xs">Valor</Label>
+                  <Label className="text-xs">Valor parcela</Label>
                   <div className="relative">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">R$</span>
                     <Input
@@ -488,7 +515,7 @@ export function BancoModal({
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Parcela</Label>
+                  <Label className="text-xs">Parcela do mês</Label>
                   <Input
                     type="number" min={1} placeholder="4"
                     value={parcelaAtual}
@@ -528,7 +555,12 @@ export function BancoModal({
         {/* Footer */}
         <div className="border-t border-slate-100 px-5 py-4 shrink-0 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500 font-medium">Total</span>
+            <div>
+              <span className="text-sm text-slate-500 font-medium block">Fatura deste mês</span>
+              {faltaPagar > total && (
+                <span className="text-xs text-slate-400">Falta pagar no total: {formatCurrency(faltaPagar)}</span>
+              )}
+            </div>
             <span className="text-xl font-bold text-slate-900">{formatCurrency(total)}</span>
           </div>
           {!showAddForm && (

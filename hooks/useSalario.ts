@@ -18,7 +18,7 @@ export function useSalario() {
       .select('*')
       .order('mes_referencia', { ascending: false })
 
-    const list = data ?? []
+    const list = (data ?? []).map((s) => ({ ...s, valor: Number(s.valor) }))
     setSalarios(list)
 
     const mesAtual = getMesReferencia()
@@ -51,5 +51,21 @@ export function useSalario() {
     return { error: error?.message ?? null }
   }
 
-  return { salarios, salarioAtual, loading, salvarSalario, deletarSalario, refetch: fetchSalarios }
+  // Salário que vale para o mês atual: o do próprio mês ou, se ainda não foi
+  // lançado, o mais recente anterior (salário costuma se repetir).
+  const mesAtual = getMesReferencia()
+  const salarioVigente =
+    salarioAtual ?? salarios.find((s) => s.mes_referencia < mesAtual) ?? null
+  const salarioHerdado = !salarioAtual && !!salarioVigente
+
+  return {
+    salarios,
+    salarioAtual,
+    salarioVigente,
+    salarioHerdado,
+    loading,
+    salvarSalario,
+    deletarSalario,
+    refetch: fetchSalarios,
+  }
 }

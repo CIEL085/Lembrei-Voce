@@ -7,7 +7,7 @@ export default async function Home() {
   const { data: { user } } = await supabase.auth.getUser()
 
   if (user) {
-    redirect('/dashboard/adicionar')
+    redirect('/dashboard/calculo')
   }
 
   return <BackgroundPaths />

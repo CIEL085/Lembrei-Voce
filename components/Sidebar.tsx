@@ -15,10 +15,10 @@ import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase'
 
 const navItems = [
-  { href: '/dashboard/adicionar', label: 'Adicionar Conta', icon: PlusCircle },
-  { href: '/dashboard/contas', label: 'Minhas Contas', icon: List },
-  { href: '/dashboard/salario', label: 'Salário', icon: DollarSign },
   { href: '/dashboard/calculo', label: 'O que vai sobrar?', icon: Calculator },
+  { href: '/dashboard/contas', label: 'Minhas Contas', icon: List },
+  { href: '/dashboard/adicionar', label: 'Adicionar Conta', icon: PlusCircle },
+  { href: '/dashboard/salario', label: 'Salário', icon: DollarSign },
   { href: '/dashboard/perfil', label: 'Perfil', icon: UserCircle },
 ]
 

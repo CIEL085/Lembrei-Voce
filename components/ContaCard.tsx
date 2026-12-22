@@ -2,6 +2,7 @@
 
 import { Progress } from '@/components/ui/progress'
 import { formatCurrency, getCategoriaBadgeColor, diasParaVencer } from '@/lib/utils'
+import { progressoCompra, statusNoMes, totalNoMes } from '@/lib/parcelas'
 import type { Conta, Compra } from '@/lib/types'
 import { ChevronRight, CalendarDays } from 'lucide-react'
 
@@ -11,17 +12,22 @@ interface ContaCardProps {
   onClick: () => void
 }
 
+export function textoDiasParaVencer(dias: number): string {
+  if (dias === 0) return 'hoje'
+  if (dias === 1) return 'amanhã'
+  return `em ${dias} dias`
+}
+
 export function ContaCard({ conta, compras, onClick }: ContaCardProps) {
-  const total = compras.reduce((sum, c) => sum + c.valor, 0)
+  const totalMes = totalNoMes(compras)
+  const ativas = compras.filter((c) => statusNoMes(c) === 'ativa')
   const progressoMedio =
     compras.length > 0
-      ? Math.round(
-          compras.reduce((sum, c) => sum + c.parcela_atual / c.total_parcelas, 0) / compras.length * 100
-        )
+      ? Math.round(compras.reduce((sum, c) => sum + progressoCompra(c), 0) / compras.length)
       : 0
-  const todasQuitadas = compras.length > 0 && compras.every((c) => c.parcela_atual >= c.total_parcelas)
+  const todasQuitadas = compras.length > 0 && compras.every((c) => statusNoMes(c) === 'quitada')
 
-  const vencimentoInfo = conta.dia_vencimento != null
+  const vencimentoInfo = conta.dia_vencimento != null && !todasQuitadas
     ? (() => {
         const dias = diasParaVencer(conta.dia_vencimento)
         const cor = dias <= 2
@@ -44,7 +50,8 @@ export function ContaCard({ conta, compras, onClick }: ContaCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <h3 className="font-semibold text-slate-900 truncate">{conta.nome_banco}</h3>
-          <p className="text-2xl font-bold text-slate-900 mt-0.5">{formatCurrency(total)}</p>
+          <p className="text-2xl font-bold text-slate-900 mt-0.5">{formatCurrency(totalMes)}</p>
+          <p className="text-xs text-slate-400">fatura deste mês</p>
         </div>
         <ChevronRight className="h-4 w-4 text-slate-300 shrink-0 mt-1" />
       </div>
@@ -59,7 +66,7 @@ export function ContaCard({ conta, compras, onClick }: ContaCardProps) {
           </span>
         ) : (
           <span className="text-xs text-slate-400 font-medium">
-            {compras.length} {compras.length === 1 ? 'compra' : 'compras'} · {formatCurrency(total)}
+            {ativas.length} {ativas.length === 1 ? 'parcela' : 'parcelas'} no mês
           </span>
         )}
       </div>
@@ -72,7 +79,7 @@ export function ContaCard({ conta, compras, onClick }: ContaCardProps) {
       {vencimentoInfo && (
         <div className={`flex items-center gap-1.5 text-xs font-medium ${vencimentoInfo.cor}`}>
           <CalendarDays className="h-3.5 w-3.5 shrink-0" />
-          <span>Vence dia {conta.dia_vencimento}</span>
+          <span>Vence dia {conta.dia_vencimento} · {textoDiasParaVencer(vencimentoInfo.dias)}</span>
         </div>
       )}
     </button>

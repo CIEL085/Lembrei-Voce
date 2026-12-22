@@ -6,10 +6,10 @@ import { PlusCircle, List, DollarSign, Calculator, UserCircle } from 'lucide-rea
 import { cn } from '@/lib/utils'
 
 const navItems = [
-  { href: '/dashboard/adicionar', label: 'Adicionar', icon: PlusCircle },
+  { href: '/dashboard/calculo', label: 'Resumo', icon: Calculator },
   { href: '/dashboard/contas', label: 'Contas', icon: List },
+  { href: '/dashboard/adicionar', label: 'Adicionar', icon: PlusCircle },
   { href: '/dashboard/salario', label: 'Salário', icon: DollarSign },
-  { href: '/dashboard/calculo', label: 'Cálculo', icon: Calculator },
   { href: '/dashboard/perfil', label: 'Perfil', icon: UserCircle },
 ]
 
@@ -17,7 +17,7 @@ export function BottomNav() {
   const pathname = usePathname()
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-50">
+    <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-50 pb-[env(safe-area-inset-bottom)]">
       <div className="flex items-center justify-around px-1 py-2">
         {navItems.map(({ href, label, icon: Icon }) => {
           const active = pathname === href
