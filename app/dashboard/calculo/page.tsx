@@ -1,72 +1,81 @@
 'use client'
 
+import { useMemo } from 'react'
 import Link from 'next/link'
-import { useSalario } from '@/hooks/useSalario'
+import { useCarteira } from '@/hooks/useCarteira'
 import { useContas } from '@/hooks/useContas'
 import { useCompras } from '@/hooks/useCompras'
-import {
-  diasParaVencer,
-  formatCurrency,
-  formatMesReferencia,
-  getCategoriaBadgeColor,
-  getMesReferencia,
-  proximoVencimento,
-} from '@/lib/utils'
-import {
-  formatMesCurto,
-  mesUltimaParcela,
-  proximosMeses,
-  saldoDevedor,
-  statusNoMes,
-  totalNoMes,
-} from '@/lib/parcelas'
-import { textoDiasParaVencer } from '@/components/ContaCard'
+import { cn, formatMesReferencia, getMesReferencia } from '@/lib/utils'
+import { formatMesCurto, mesUltimaParcela, proximosMeses, saldoDevedor, statusNoMes, totalNoMes } from '@/lib/parcelas'
+import { faturasDoMes, previsaoFimDoMes, resumoDoMes, totalFixos } from '@/lib/carteira'
+import { AvisoSql, ErroCarga, Carregando, Valor } from '@/components/carteira/base'
 import {
   Calculator,
   TrendingUp,
   TrendingDown,
   AlertTriangle,
   CheckCircle2,
-  Loader2,
-  DollarSign,
-  CalendarDays,
-  PlusCircle,
+  CreditCard,
   Hourglass,
   BarChart3,
+  Repeat,
+  Landmark,
 } from 'lucide-react'
 
+function Linha({
+  rotulo,
+  valor,
+  sinal,
+  classe,
+  dica,
+}: {
+  rotulo: string
+  valor: number
+  sinal?: '+' | '−'
+  classe?: string
+  dica?: string
+}) {
+  return (
+    <div className="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0">
+      <div>
+        <span className="text-slate-600 text-sm block">{rotulo}</span>
+        {dica && <span className="text-[11px] text-slate-400">{dica}</span>}
+      </div>
+      <span className={cn('font-semibold text-sm tabular-nums', classe)}>
+        {sinal && `${sinal} `}
+        <Valor valor={valor} />
+      </span>
+    </div>
+  )
+}
+
 export default function CalculoPage() {
-  const { salarioVigente, salarioHerdado, loading: loadingSalario } = useSalario()
+  const carteira = useCarteira()
   const { contas, loading: loadingContas } = useContas()
-  const { compras, loading: loadingCompras, getTotalByContaId, totalGeral } = useCompras()
+  const { compras, loading: loadingCompras } = useCompras()
+  const { bancos, fixos, movimentacoes, total } = carteira
 
-  const loading = loadingSalario || loadingContas || loadingCompras
+  const mes = getMesReferencia()
+  const faturas = useMemo(() => faturasDoMes(contas, compras, movimentacoes), [contas, compras, movimentacoes])
+  const previsao = useMemo(
+    () => previsaoFimDoMes({ saldoContas: total.conta, fixos, faturas }),
+    [total.conta, fixos, faturas]
+  )
+  const resumo = useMemo(() => resumoDoMes(movimentacoes, mes), [movimentacoes, mes])
 
-  const salario = salarioVigente?.valor ?? 0
-  const totalContas = totalGeral
-  const saldo = salario - totalContas
-  const percentualComprometido = salario > 0 ? Math.round((totalContas / salario) * 100) : 0
-  const alerta = percentualComprometido > 30
+  const entraMes = totalFixos(fixos, 'entrada')
+  const saiMes = totalFixos(fixos, 'saida')
+  const parcelasMes = faturas.reduce((s, f) => s + f.valor, 0)
+  const comprometido = entraMes > 0 ? Math.round(((saiMes + parcelasMes) / entraMes) * 100) : 0
+  const alerta = comprometido > 30
 
-  // Próximos vencimentos: bancos com fatura neste mês, do mais próximo ao mais distante
-  const vencimentos = contas
-    .filter((c) => c.dia_vencimento != null && getTotalByContaId(c.id) > 0)
-    .map((c) => ({
-      conta: c,
-      dias: diasParaVencer(c.dia_vencimento!),
-      data: proximoVencimento(c.dia_vencimento!),
-      valor: getTotalByContaId(c.id),
-    }))
-    .sort((a, b) => a.dias - b.dias)
-
-  // Previsão: quanto das parcelas cai em cada um dos próximos meses
-  const previsao = proximosMeses(6).map((mes) => {
-    const total = totalNoMes(compras, mes)
-    return { mes, total, sobra: salario - total }
+  // Próximos meses: o que entra fixo menos o que sai fixo e as parcelas já marcadas
+  const meses = proximosMeses(6).map((d) => {
+    const parcelas = totalNoMes(compras, d)
+    return { d, parcelas, sobra: entraMes - saiMes - parcelas }
   })
-  const maiorPrevisao = Math.max(salario, ...previsao.map((p) => p.total), 1)
+  const maior = Math.max(entraMes, ...meses.map((m) => m.parcelas + saiMes), 1)
 
-  // O que ainda falta pagar, das compras parceladas em andamento
   const emAndamento = compras
     .filter((c) => statusNoMes(c) === 'ativa' && c.total_parcelas > 1)
     .map((c) => ({
@@ -76,15 +85,13 @@ export default function CalculoPage() {
       fim: mesUltimaParcela(c),
     }))
     .sort((a, b) => a.fim.getTime() - b.fim.getTime())
-  const faltaPagarTotal = emAndamento.reduce((sum, e) => sum + e.falta, 0)
+  const faltaPagarTotal = emAndamento.reduce((s, e) => s + e.falta, 0)
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
-      </div>
-    )
-  }
+  if (carteira.loading || loadingContas || loadingCompras) return <Carregando />
+  if (carteira.semTabelas) return <AvisoSql />
+  if (carteira.erro) return <ErroCarga erro={carteira.erro} onTentar={() => carteira.refetch()} />
+
+  const positivo = previsao.sobra >= 0
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -93,196 +100,179 @@ export default function CalculoPage() {
           <Calculator className="h-5 w-5 text-violet-600" />
           <h1 className="text-xl font-bold text-slate-900">O que vai sobrar?</h1>
         </div>
-        <p className="text-slate-500 text-sm">
-          {formatMesReferencia(getMesReferencia())} · seu salário menos as parcelas do mês
-        </p>
+        <p className="text-slate-500 text-sm">{formatMesReferencia(mes)} · do saldo de hoje até o fim do mês</p>
       </div>
 
-      {/* Card principal */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-        <div className="flex items-center justify-between py-2 border-b border-slate-100">
-          <div>
-            <span className="text-slate-500 text-sm block">Salário do mês</span>
-            {salarioHerdado && salarioVigente && (
-              <Link href="/dashboard/salario" className="text-xs text-violet-500 hover:underline">
-                usando o de {formatMesReferencia(salarioVigente.mes_referencia)}
-              </Link>
-            )}
-          </div>
-          <span className="font-bold text-slate-900">{formatCurrency(salario)}</span>
-        </div>
-        <div className="flex items-center justify-between py-2 border-b border-slate-100">
-          <span className="text-slate-500 text-sm">Parcelas deste mês</span>
-          <span className="font-bold text-rose-500">- {formatCurrency(totalContas)}</span>
-        </div>
-        <div className={`flex items-center justify-between py-3 px-4 rounded-xl ${saldo >= 0 ? 'bg-emerald-50' : 'bg-rose-50'}`}>
-          <div className="flex items-center gap-2">
-            {saldo >= 0
-              ? <TrendingUp className="h-4 w-4 text-emerald-600" />
-              : <TrendingDown className="h-4 w-4 text-rose-500" />
-            }
-            <span className={`font-semibold text-sm ${saldo >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-              Vai sobrar
-            </span>
-          </div>
-          <span className={`text-xl font-bold ${saldo >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-            {formatCurrency(saldo)}
-          </span>
-        </div>
-      </div>
-
-      {salario === 0 && (
+      {bancos.length === 0 ? (
         <Link
-          href="/dashboard/salario"
-          className="block text-center py-6 text-slate-500 bg-white rounded-2xl border border-dashed border-violet-300 hover:bg-violet-50 transition-colors"
+          href="/dashboard/inicio"
+          className="block text-center py-8 text-slate-500 bg-white rounded-3xl border border-dashed border-violet-300 hover:bg-violet-50"
         >
-          <DollarSign className="h-8 w-8 mx-auto mb-2 text-violet-400" />
-          <p className="text-sm">Cadastre seu salário para ver quanto vai sobrar</p>
+          <Landmark className="h-8 w-8 mx-auto mb-2 text-violet-400" />
+          <p className="text-sm">Cadastre seus bancos e saldos para ver a previsão</p>
+        </Link>
+      ) : (
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
+          <Linha rotulo="Saldo em conta hoje" valor={total.conta} classe="text-slate-900" dica="Soma de todos os bancos, sem o cofre" />
+          <Linha rotulo="Ainda vai entrar" valor={previsao.aEntrar} sinal="+" classe="text-emerald-600" dica="Entradas fixas que não caíram este mês" />
+          <Linha rotulo="Ainda vai sair" valor={previsao.aSair} sinal="−" classe="text-rose-500" dica="Saídas fixas que não saíram este mês" />
+          <Linha rotulo="Faturas a pagar" valor={previsao.faturasAbertas} sinal="−" classe="text-rose-500" dica="Parcelas deste mês que ainda não foram pagas" />
+          <div className={cn('mt-3 flex items-center justify-between py-3.5 px-4 rounded-2xl', positivo ? 'bg-emerald-50' : 'bg-rose-50')}>
+            <div className="flex items-center gap-2">
+              {positivo ? <TrendingUp className="h-4 w-4 text-emerald-600" /> : <TrendingDown className="h-4 w-4 text-rose-500" />}
+              <span className={cn('font-semibold text-sm', positivo ? 'text-emerald-700' : 'text-rose-700')}>Deve sobrar no fim do mês</span>
+            </div>
+            <Valor valor={previsao.sobra} className={cn('text-xl font-bold', positivo ? 'text-emerald-700' : 'text-rose-600')} />
+          </div>
+          <p className="text-[11px] text-slate-400 mt-3 text-center">
+            O cofre (<Valor valor={total.cofre} />) fica de fora: é dinheiro guardado.
+          </p>
+        </div>
+      )}
+
+      {/* Este mês até agora */}
+      {bancos.length > 0 && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3">
+            <p className="text-[11px] text-slate-400">Entrou este mês</p>
+            <Valor valor={resumo.entrou} className="block text-lg font-bold text-emerald-600" />
+          </div>
+          <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3">
+            <p className="text-[11px] text-slate-400">Saiu este mês</p>
+            <Valor valor={resumo.saiu} className="block text-lg font-bold text-slate-900" />
+          </div>
+        </div>
+      )}
+
+      {entraMes === 0 && bancos.length > 0 && (
+        <Link
+          href="/dashboard/bancos#fixos"
+          className="flex items-center gap-3 p-4 bg-white rounded-3xl border border-dashed border-violet-300 hover:bg-violet-50"
+        >
+          <Repeat className="h-5 w-5 text-violet-500 shrink-0" />
+          <p className="text-sm text-slate-600">
+            Cadastre seu salário como entrada fixa (ex.: dia 1 e dia 20) para ver quanto do que entra já está comprometido.
+          </p>
         </Link>
       )}
 
-      {contas.length === 0 && (
-        <Link
-          href="/dashboard/adicionar"
-          className="block text-center py-6 text-slate-500 bg-white rounded-2xl border border-dashed border-violet-300 hover:bg-violet-50 transition-colors"
-        >
-          <PlusCircle className="h-8 w-8 mx-auto mb-2 text-violet-400" />
-          <p className="text-sm">Adicione seu primeiro cartão ou conta</p>
-        </Link>
-      )}
-
-      {/* Alerta */}
-      {salario > 0 && totalContas > 0 && (
-        <div className={`flex items-start gap-3 p-4 rounded-2xl border ${alerta ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
-          {alerta
-            ? <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
-            : <CheckCircle2 className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
-          }
+      {/* Comprometido */}
+      {entraMes > 0 && saiMes + parcelasMes > 0 && (
+        <div className={cn('flex items-start gap-3 p-4 rounded-3xl border', alerta ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200')}>
+          {alerta ? <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" /> : <CheckCircle2 className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />}
           <div>
-            <p className={`text-sm font-semibold ${alerta ? 'text-amber-700' : 'text-emerald-700'}`}>
-              {percentualComprometido}% do salário comprometido
+            <p className={cn('text-sm font-semibold', alerta ? 'text-amber-700' : 'text-emerald-700')}>
+              {comprometido}% do que entra por mês já tem destino
             </p>
-            <p className={`text-xs mt-0.5 ${alerta ? 'text-amber-600' : 'text-emerald-600'}`}>
-              {alerta
-                ? 'Atenção! Mais de 30% do seu salário está comprometido com parcelas. Considere revisar seus gastos.'
-                : 'Ótimo! Você está dentro do limite recomendado de 30% para compromissos fixos.'
-              }
+            <p className={cn('text-xs mt-0.5', alerta ? 'text-amber-600' : 'text-emerald-600')}>
+              Saídas fixas (<Valor valor={saiMes} />) e parcelas do mês (<Valor valor={parcelasMes} />) sobre{' '}
+              <Valor valor={entraMes} /> de entradas fixas.
+              {alerta ? ' Acima de 30% fica apertado: vale revisar.' : ' Dentro dos 30% recomendados.'}
             </p>
           </div>
         </div>
       )}
 
-      {/* Próximos vencimentos */}
-      {vencimentos.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Faturas do mês */}
+      {faturas.length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
-            <CalendarDays className="h-4 w-4 text-violet-500" />
-            <h2 className="text-sm font-semibold text-slate-700">Próximos vencimentos</h2>
+            <CreditCard className="h-4 w-4 text-violet-500" />
+            <h2 className="text-sm font-semibold text-slate-700">Faturas deste mês</h2>
           </div>
           <div className="divide-y divide-slate-100">
-            {vencimentos.map(({ conta, dias, data, valor }) => {
-              const cor = dias <= 2 ? 'text-rose-500' : dias <= 7 ? 'text-amber-500' : 'text-slate-400'
-              return (
-                <div key={conta.id} className="flex items-center justify-between px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-800 truncate">{conta.nome_banco}</p>
-                    <p className={`text-xs font-medium ${cor}`}>
-                      {String(data.getDate()).padStart(2, '0')}/{String(data.getMonth() + 1).padStart(2, '0')} · {textoDiasParaVencer(dias)}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-slate-900 text-sm shrink-0 ml-2">{formatCurrency(valor)}</span>
+            {faturas.map((f) => (
+              <div key={f.conta.id} className="flex items-center justify-between px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-800 truncate">{f.conta.nome_banco}</p>
+                  <p
+                    className={cn(
+                      'text-xs font-medium',
+                      f.status === 'paga' ? 'text-emerald-600' : f.status === 'vencida' ? 'text-rose-500' : 'text-slate-400'
+                    )}
+                  >
+                    {f.status === 'paga'
+                      ? 'Paga'
+                      : f.dia
+                        ? `${f.status === 'vencida' ? 'Venceu' : 'Vence'} dia ${f.dia}${f.pago > 0 ? ' · parte paga' : ''}`
+                        : 'Sem dia de vencimento'}
+                  </p>
                 </div>
-              )
-            })}
+                <Valor
+                  valor={f.status === 'paga' ? f.valor : f.falta}
+                  className={cn('font-semibold text-sm shrink-0 ml-2', f.status === 'paga' ? 'text-slate-400 line-through' : 'text-slate-900')}
+                />
+              </div>
+            ))}
           </div>
+          <p className="px-4 py-2.5 text-[11px] text-slate-400 bg-slate-50/70">
+            Pague pelo Início: a fatura sai do banco que você escolher.
+          </p>
         </div>
       )}
 
-      {/* Previsão dos próximos meses */}
-      {previsao.some((p) => p.total > 0) && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+      {/* Próximos meses */}
+      {(entraMes > 0 || meses.some((m) => m.parcelas > 0)) && (
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4">
           <div className="flex items-center gap-2 mb-1">
             <BarChart3 className="h-4 w-4 text-violet-500" />
             <h2 className="text-sm font-semibold text-slate-700">Próximos 6 meses</h2>
           </div>
-          <p className="text-xs text-slate-400 mb-4">Parcelas que já estão marcadas para cada mês</p>
+          <p className="text-xs text-slate-400 mb-4">Saídas fixas + parcelas já marcadas, e quanto sobra das entradas fixas</p>
           <div className="space-y-3">
-            {previsao.map(({ mes, total, sobra }, i) => (
-              <div key={mes.toISOString()} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className={`font-medium ${i === 0 ? 'text-violet-700' : 'text-slate-600'}`}>
-                    {formatMesCurto(mes)}{i === 0 && ' (atual)'}
-                  </span>
-                  <span className="text-slate-500">
-                    {formatCurrency(total)}
-                    {salario > 0 && (
-                      <span className={`ml-2 font-semibold ${sobra >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
-                        sobra {formatCurrency(sobra)}
-                      </span>
-                    )}
-                  </span>
+            {meses.map(({ d, parcelas, sobra }, i) => {
+              const gasto = parcelas + saiMes
+              return (
+                <div key={d.toISOString()} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className={cn('font-medium', i === 0 ? 'text-violet-700' : 'text-slate-600')}>
+                      {formatMesCurto(d)}
+                      {i === 0 && ' (atual)'}
+                    </span>
+                    <span className="text-slate-500">
+                      <Valor valor={gasto} />
+                      {entraMes > 0 && (
+                        <span className={cn('ml-2 font-semibold', sobra >= 0 ? 'text-emerald-600' : 'text-rose-500')}>
+                          sobra <Valor valor={sobra} />
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className={cn('h-full rounded-full', entraMes > 0 && gasto > entraMes ? 'bg-rose-400' : 'bg-violet-400')}
+                      style={{ width: `${Math.min(100, (gasto / maior) * 100)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${salario > 0 && total > salario ? 'bg-rose-400' : 'bg-violet-400'}`}
-                    style={{ width: `${Math.min(100, (total / maiorPrevisao) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
 
       {/* Ainda falta pagar */}
       {emAndamento.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Hourglass className="h-4 w-4 text-violet-500" />
               <h2 className="text-sm font-semibold text-slate-700">Ainda falta pagar</h2>
             </div>
-            <span className="text-sm font-bold text-slate-900">{formatCurrency(faltaPagarTotal)}</span>
+            <Valor valor={faltaPagarTotal} className="text-sm font-bold text-slate-900" />
           </div>
           <div className="divide-y divide-slate-100">
             {emAndamento.map(({ compra, banco, falta, fim }) => (
               <div key={compra.id} className="flex items-center justify-between px-4 py-3">
                 <div className="min-w-0">
                   <p className="text-sm text-slate-800 truncate">{compra.descricao}</p>
-                  <p className="text-xs text-slate-400 truncate">{banco} · termina em {formatMesCurto(fim)}</p>
+                  <p className="text-xs text-slate-400 truncate">
+                    {banco} · termina em {formatMesCurto(fim)}
+                  </p>
                 </div>
-                <span className="text-sm font-semibold text-slate-900 shrink-0 ml-2">{formatCurrency(falta)}</span>
+                <Valor valor={falta} className="text-sm font-semibold text-slate-900 shrink-0 ml-2" />
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* Detalhamento por banco */}
-      {contas.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100">
-            <h2 className="text-sm font-semibold text-slate-700">Fatura deste mês por banco</h2>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {contas.map((conta) => {
-              const totalConta = getTotalByContaId(conta.id)
-              const ativas = compras.filter((c) => c.conta_id === conta.id && statusNoMes(c) === 'ativa')
-              return (
-                <div key={conta.id} className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full shrink-0 ${getCategoriaBadgeColor(conta.categoria)}`}>
-                      {conta.categoria}
-                    </span>
-                    <span className="text-sm text-slate-700 truncate">{conta.nome_banco}</span>
-                    <span className="text-xs text-slate-400 shrink-0">
-                      {ativas.length} parcela{ativas.length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-                  <span className="font-semibold text-slate-900 text-sm shrink-0 ml-2">{formatCurrency(totalConta)}</span>
-                </div>
-              )
-            })}
           </div>
         </div>
       )}

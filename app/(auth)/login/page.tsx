@@ -29,7 +29,7 @@ export default function LoginPage() {
       setError('Email ou senha incorretos. Verifique seus dados.')
       setLoading(false)
     } else {
-      router.push('/dashboard/calculo')
+      router.push('/dashboard/inicio')
       router.refresh()
     }
   }

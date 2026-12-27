@@ -54,3 +54,54 @@ export interface ResumoFinanceiro {
   saldoDisponivel: number
   percentualComprometido: number
 }
+
+export type TipoMovimento =
+  | 'entrada'
+  | 'saida'
+  | 'guardar'
+  | 'resgatar'
+  | 'ajuste'
+  | 'ajuste_cofre'
+  | 'transf_saida'
+  | 'transf_entrada'
+
+/** Banco onde o usuário tem conta (Nubank, C6...). O saldo vem das movimentações. */
+export interface Banco {
+  id: string
+  user_id: string
+  nome: string
+  cor: string
+  ordem: number
+  created_at: string
+}
+
+/** Entrada ou saída que se repete todo mês no mesmo dia. */
+export interface Fixo {
+  id: string
+  user_id: string
+  banco_id: string
+  tipo: 'entrada' | 'saida'
+  descricao: string
+  valor: number
+  dia: number
+  ativo: boolean
+  /** Último mês (YYYY-MM) em que o fixo foi confirmado ou pulado. */
+  ultimo_mes: string | null
+  created_at: string
+}
+
+export interface Movimentacao {
+  id: string
+  user_id: string
+  banco_id: string
+  tipo: TipoMovimento
+  valor: number
+  descricao: string
+  /** YYYY-MM-DD */
+  data: string
+  fixo_id: string | null
+  conta_id: string | null
+  mes_ref: string | null
+  grupo: string | null
+  created_at: string
+}

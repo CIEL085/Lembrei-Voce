@@ -2,15 +2,15 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { PlusCircle, List, DollarSign, Calculator, UserCircle } from 'lucide-react'
+import { Home, ReceiptText, Landmark, CreditCard, Calculator } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const navItems = [
+  { href: '/dashboard/inicio', label: 'Início', icon: Home },
+  { href: '/dashboard/extrato', label: 'Extrato', icon: ReceiptText },
+  { href: '/dashboard/bancos', label: 'Bancos', icon: Landmark },
+  { href: '/dashboard/contas', label: 'Cartões', icon: CreditCard },
   { href: '/dashboard/calculo', label: 'Resumo', icon: Calculator },
-  { href: '/dashboard/contas', label: 'Contas', icon: List },
-  { href: '/dashboard/adicionar', label: 'Adicionar', icon: PlusCircle },
-  { href: '/dashboard/salario', label: 'Salário', icon: DollarSign },
-  { href: '/dashboard/perfil', label: 'Perfil', icon: UserCircle },
 ]
 
 export function BottomNav() {
@@ -20,7 +20,7 @@ export function BottomNav() {
     <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-50 pb-[env(safe-area-inset-bottom)]">
       <div className="flex items-center justify-around px-1 py-2">
         {navItems.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href
+          const active = pathname === href || (href === '/dashboard/contas' && pathname === '/dashboard/adicionar')
           return (
             <Link
               key={href}

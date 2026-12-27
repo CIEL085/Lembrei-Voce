@@ -4,9 +4,10 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutDashboard,
-  PlusCircle,
-  List,
-  DollarSign,
+  Home,
+  ReceiptText,
+  Landmark,
+  CreditCard,
   Calculator,
   UserCircle,
   LogOut,
@@ -15,10 +16,11 @@ import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase'
 
 const navItems = [
+  { href: '/dashboard/inicio', label: 'Início', icon: Home },
+  { href: '/dashboard/extrato', label: 'Extrato', icon: ReceiptText },
+  { href: '/dashboard/bancos', label: 'Bancos e fixos', icon: Landmark },
+  { href: '/dashboard/contas', label: 'Cartões e parcelas', icon: CreditCard },
   { href: '/dashboard/calculo', label: 'O que vai sobrar?', icon: Calculator },
-  { href: '/dashboard/contas', label: 'Minhas Contas', icon: List },
-  { href: '/dashboard/adicionar', label: 'Adicionar Conta', icon: PlusCircle },
-  { href: '/dashboard/salario', label: 'Salário', icon: DollarSign },
   { href: '/dashboard/perfil', label: 'Perfil', icon: UserCircle },
 ]
 
@@ -76,7 +78,7 @@ export function Sidebar({ nomeUsuario }: SidebarProps) {
 
       <nav className="flex-1 space-y-1">
         {navItems.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href
+          const active = pathname === href || (href === '/dashboard/contas' && pathname === '/dashboard/adicionar')
           return (
             <Link
               key={href}

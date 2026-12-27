@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: 'Lembrei Você',
     description: 'Controle de contas, parcelas e salário',
     id: '/',
-    start_url: '/dashboard/calculo',
+    start_url: '/dashboard/inicio',
     scope: '/',
     display: 'standalone',
     background_color: '#ffffff',
@@ -19,8 +19,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'Adicionar conta', url: '/dashboard/adicionar' },
-      { name: 'Minhas contas', url: '/dashboard/contas' },
+      { name: 'Extrato', url: '/dashboard/extrato' },
+      { name: 'O que vai sobrar?', url: '/dashboard/calculo' },
     ],
   }
 }
