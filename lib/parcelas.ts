@@ -83,3 +83,43 @@ export function formatMesCurto(d: Date): string {
 export function proximosMeses(n: number, ref: Date = new Date()): Date[] {
   return Array.from({ length: n }, (_, i) => new Date(ref.getFullYear(), ref.getMonth() + i, 1))
 }
+
+// ─── Fechamento da fatura ──────────────────────────────────────────────────
+// Compra feita a partir do dia em que a fatura fecha só entra na fatura seguinte.
+// Ex.: fecha dia 10 e vence dia 20 → compra no dia 26/12 cai na fatura que vence 20/01.
+// Ex.: fecha dia 26 e vence dia 3 → compra no dia 26/12 cai na fatura que vence 03/02.
+
+type CartaoDias = { dia_vencimento: number | null; dia_fechamento?: number | null }
+
+/** Dia em que a fatura fecha. Sem ele cadastrado, estima 7 dias antes do vencimento. */
+export function diaFechamento(c: CartaoDias): number | null {
+  if (c.dia_fechamento) return c.dia_fechamento
+  if (!c.dia_vencimento) return null
+  const estimado = c.dia_vencimento - 7
+  return estimado >= 1 ? estimado : estimado + 30
+}
+
+/** Fechamento foi informado pelo usuário (true) ou é a estimativa (false). */
+export function fechamentoInformado(c: CartaoDias): boolean {
+  return !!c.dia_fechamento
+}
+
+/** Mês (dia 1) da fatura em que cai a 1ª parcela de uma compra feita nessa data. */
+export function mesDaFatura(c: CartaoDias, dataCompra: Date): Date {
+  const fecha = diaFechamento(c)
+  const base = new Date(dataCompra.getFullYear(), dataCompra.getMonth(), 1)
+  if (!fecha || !c.dia_vencimento) return base
+  const ultimoDia = new Date(dataCompra.getFullYear(), dataCompra.getMonth() + 1, 0).getDate()
+  const fechaNoMes = Math.min(fecha, ultimoDia)
+  // Mês em que a fatura dessa compra fecha
+  const mesFecha = dataCompra.getDate() >= fechaNoMes ? 1 : 0
+  // Vencimento antes (ou no dia) do fechamento: a fatura vence no mês seguinte ao fechamento
+  const venceDepois = c.dia_vencimento <= fecha ? 1 : 0
+  return new Date(base.getFullYear(), base.getMonth() + mesFecha + venceDepois, 1)
+}
+
+/** "YYYY-MM-DD" → Date local. */
+export function dataLocal(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}

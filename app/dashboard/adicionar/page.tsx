@@ -26,7 +26,7 @@ export default function AdicionarPage() {
   }, [contas])
 
   const handleSubmit = async (
-    banco: { nome_banco: string; categoria: CategoriaType; dia_vencimento: number | null },
+    banco: { nome_banco: string; categoria: CategoriaType; dia_vencimento: number | null; dia_fechamento: number | null },
     compras: CompraInput[]
   ) => {
     const { error, data } = await adicionarConta(banco)

@@ -6,18 +6,22 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatCurrencyInput, parseCurrency } from '@/lib/utils'
+import { CamposParcelamento, parcelamentoVazio, resolverParcelamento, type Parcelamento } from '@/components/CamposParcelamento'
 import type { CategoriaType } from '@/lib/types'
 import type { CompraInput } from '@/hooks/useCompras'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 
-interface CompraRow extends CompraInput {
+interface CompraRow {
   _key: number
+  descricao: string
+  valor: number
   valorDisplay: string
+  parcelamento: Parcelamento
 }
 
 interface ContaFormProps {
   onSubmit: (
-    banco: { nome_banco: string; categoria: CategoriaType; dia_vencimento: number | null },
+    banco: { nome_banco: string; categoria: CategoriaType; dia_vencimento: number | null; dia_fechamento: number | null },
     compras: CompraInput[]
   ) => Promise<{ error: string | null }>
 }
@@ -30,14 +34,14 @@ const newCompraRow = (): CompraRow => ({
   descricao: '',
   valor: 0,
   valorDisplay: '',
-  parcela_atual: 1,
-  total_parcelas: 1,
+  parcelamento: parcelamentoVazio(),
 })
 
 export function ContaForm({ onSubmit }: ContaFormProps) {
   const [nomeBanco, setNomeBanco] = useState('')
   const [categoria, setCategoria] = useState<CategoriaType>('Cartão')
   const [diaVencimento, setDiaVencimento] = useState('')
+  const [diaFechamento, setDiaFechamento] = useState('')
   const [compras, setCompras] = useState<CompraRow[]>([newCompraRow()])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -67,26 +71,29 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
       const d = parseInt(diaVencimento)
       if (!d || d < 1 || d > 31) return setError('O dia de vencimento deve ser entre 1 e 31.')
     }
+    if (diaFechamento) {
+      const d = parseInt(diaFechamento)
+      if (!d || d < 1 || d > 31) return setError('O dia em que a fatura fecha deve ser entre 1 e 31.')
+    }
     if (compras.length === 0) return setError('Adicione ao menos uma compra.')
 
+    const dia = diaVencimento ? parseInt(diaVencimento) : null
+    const fecha = diaFechamento ? parseInt(diaFechamento) : null
+    const cartao = { dia_vencimento: dia, dia_fechamento: fecha }
+    const linhas: CompraInput[] = []
     for (const c of compras) {
       if (!c.descricao.trim()) return setError('Informe a descrição de cada compra.')
       if (c.valor <= 0) return setError('Informe um valor válido em cada compra.')
-      if (c.parcela_atual < 1) return setError('Parcela atual inválida.')
-      if (c.total_parcelas < 1) return setError('Total de parcelas inválido.')
-      if (c.parcela_atual > c.total_parcelas) return setError('Parcela atual não pode ser maior que o total.')
+      const r = resolverParcelamento(cartao, c.parcelamento)
+      if (r.error !== null) return setError(`${c.descricao.trim()}: ${r.error}`)
+      const { error: _, ...parcelas } = r
+      linhas.push({ descricao: c.descricao.trim(), valor: c.valor, ...parcelas })
     }
 
     setLoading(true)
-    const dia = diaVencimento ? parseInt(diaVencimento) : null
     const result = await onSubmit(
-      { nome_banco: nomeBanco.trim(), categoria, dia_vencimento: dia },
-      compras.map(({ descricao, valor, parcela_atual, total_parcelas }) => ({
-        descricao,
-        valor,
-        parcela_atual,
-        total_parcelas,
-      }))
+      { nome_banco: nomeBanco.trim(), categoria, dia_vencimento: dia, dia_fechamento: fecha },
+      linhas
     )
     setLoading(false)
 
@@ -96,6 +103,7 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
       setNomeBanco('')
       setCategoria('Cartão')
       setDiaVencimento('')
+      setDiaFechamento('')
       setCompras([newCompraRow()])
     }
   }
@@ -127,22 +135,38 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
           </Select>
         </div>
 
-        <div className="space-y-1.5 sm:col-span-2">
+        <div className="space-y-1.5">
           <Label htmlFor="diaVencimento">
-            Dia de vencimento da fatura{' '}
-            <span className="text-slate-400 font-normal">(opcional)</span>
+            Dia que a fatura vence <span className="text-slate-400 font-normal">(opcional)</span>
           </Label>
           <Input
             id="diaVencimento"
             type="number"
             min={1}
             max={31}
-            placeholder="Ex: 10"
+            placeholder="Ex: 20"
             value={diaVencimento}
             onChange={(e) => setDiaVencimento(e.target.value)}
-            className="max-w-[140px]"
           />
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="diaFechamento">
+            Dia que a fatura fecha <span className="text-slate-400 font-normal">(opcional)</span>
+          </Label>
+          <Input
+            id="diaFechamento"
+            type="number"
+            min={1}
+            max={31}
+            placeholder="Ex: 10"
+            value={diaFechamento}
+            onChange={(e) => setDiaFechamento(e.target.value)}
+          />
+        </div>
+        <p className="text-xs text-slate-400 sm:col-span-2 -mt-2">
+          Compras a partir do dia que a fatura fecha só entram na fatura seguinte. Está no app do banco, em
+          &quot;melhor dia de compra&quot;.
+        </p>
       </div>
 
       {/* Compras */}
@@ -160,7 +184,7 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
         </div>
 
         <p className="text-xs text-slate-400 -mt-1">
-          À vista? Deixe 1 de 1. As parcelas avançam sozinhas a cada mês.
+          À vista? Deixe 1 vez. As parcelas avançam sozinhas a cada mês.
         </p>
 
         <div className="space-y-3">
@@ -204,29 +228,16 @@ export function ContaForm({ onSubmit }: ContaFormProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Parcela deste mês</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      placeholder="Ex: 4"
-                      value={compra.parcela_atual || ''}
-                      onChange={(e) => updateCompra(compra._key, { parcela_atual: parseInt(e.target.value) || 1 })}
-                      className="h-8 text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">De quantas</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      placeholder="Ex: 24"
-                      value={compra.total_parcelas || ''}
-                      onChange={(e) => updateCompra(compra._key, { total_parcelas: parseInt(e.target.value) || 1 })}
-                      className="h-8 text-sm"
-                    />
-                  </div>
+                <div className="sm:col-span-2">
+                  <CamposParcelamento
+                    compacto
+                    cartao={{
+                      dia_vencimento: diaVencimento ? parseInt(diaVencimento) || null : null,
+                      dia_fechamento: diaFechamento ? parseInt(diaFechamento) || null : null,
+                    }}
+                    valor={compra.parcelamento}
+                    onChange={(p) => updateCompra(compra._key, { parcelamento: p })}
+                  />
                 </div>
               </div>
             </div>

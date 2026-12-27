@@ -5,7 +5,11 @@ import { createClient } from '@/lib/supabase'
 import { mesBaseCompra, mesInicioAtual, mesesEntre, totalNoMes } from '@/lib/parcelas'
 import type { Compra } from '@/lib/types'
 
-export type CompraInput = Omit<Compra, 'id' | 'conta_id' | 'user_id' | 'created_at' | 'mes_inicio'>
+export type CompraInput = Omit<Compra, 'id' | 'conta_id' | 'user_id' | 'created_at' | 'mes_inicio' | 'data_compra'> & {
+  /** Mês (YYYY-MM-01) da fatura em que parcela_atual cai. Sem ele, o mês atual. */
+  mes_inicio?: string
+  data_compra?: string | null
+}
 
 type CompraUpdate = Partial<Pick<Compra, 'descricao' | 'valor' | 'parcela_atual' | 'total_parcelas'>>
 
@@ -54,15 +58,20 @@ export function useCompras() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { error: 'Não autenticado' }
 
-    const mes_inicio = mesInicioAtual()
-    let { error } = await supabase
-      .from('compras')
-      .insert(linhas.map((c) => ({ ...c, user_id: user.id, mes_inicio })))
+    const completas = linhas.map((c) => ({ ...c, user_id: user.id, mes_inicio: c.mes_inicio ?? mesInicioAtual() }))
+    let { error } = await supabase.from('compras').insert(completas)
+
+    // Coluna data_compra ainda não criada (lib/fechamento-fatura.sql): salva sem ela
+    if (error && /data_compra/.test(error.message ?? '')) {
+      ;({ error } = await supabase
+        .from('compras')
+        .insert(completas.map(({ data_compra: _, ...c }) => c)))
+    }
 
     if (faltaColunaMesInicio(error)) {
       ;({ error } = await supabase
         .from('compras')
-        .insert(linhas.map((c) => ({ ...c, user_id: user.id }))))
+        .insert(linhas.map(({ mes_inicio: _m, data_compra: _d, ...c }) => ({ ...c, user_id: user.id }))))
     }
 
     if (!error) await fetchCompras()

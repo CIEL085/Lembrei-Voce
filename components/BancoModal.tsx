@@ -8,7 +8,8 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatCurrency, formatCurrencyInput, parseCurrency, proximoVencimento, diasParaVencer } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
-import { formatMesCurto, mesUltimaParcela, parcelaNoMes, progressoCompra, saldoDevedor, statusNoMes, totalNoMes } from '@/lib/parcelas'
+import { diaFechamento, fechamentoInformado, formatMesCurto, mesBaseCompra, mesDaFatura, mesUltimaParcela, parcelaNoMes, progressoCompra, saldoDevedor, statusNoMes, totalNoMes } from '@/lib/parcelas'
+import { CamposParcelamento, parcelamentoVazio, resolverParcelamento } from '@/components/CamposParcelamento'
 import type { Conta, Compra, CategoriaType } from '@/lib/types'
 import type { CompraInput } from '@/hooks/useCompras'
 import { X, Trash2, Plus, Loader2, CalendarDays, Pencil, Check } from 'lucide-react'
@@ -48,14 +49,14 @@ export function BancoModal({
   const [editNomeBanco, setEditNomeBanco] = useState('')
   const [editCategoria, setEditCategoria] = useState<CategoriaType>('Cartão')
   const [editDiaVencimento, setEditDiaVencimento] = useState('')
+  const [editDiaFechamento, setEditDiaFechamento] = useState('')
   const [editCompras, setEditCompras] = useState<Record<string, EditedCompra>>({})
   const [saving, setSaving] = useState(false)
 
   const [showAddForm, setShowAddForm] = useState(false)
   const [descricao, setDescricao] = useState('')
   const [valorDisplay, setValorDisplay] = useState('')
-  const [parcelaAtual, setParcelaAtual] = useState('')
-  const [totalParcelas, setTotalParcelas] = useState('')
+  const [parcelamento, setParcelamento] = useState(parcelamentoVazio())
   const [addError, setAddError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -66,6 +67,7 @@ export function BancoModal({
     setEditNomeBanco(conta.nome_banco)
     setEditCategoria(conta.categoria)
     setEditDiaVencimento(conta.dia_vencimento != null ? String(conta.dia_vencimento) : '')
+    setEditDiaFechamento(conta.dia_fechamento != null ? String(conta.dia_fechamento) : '')
     const init: Record<string, EditedCompra> = {}
     for (const c of compras) {
       init[c.id] = {
@@ -135,12 +137,19 @@ export function BancoModal({
 
   const handleSave = async () => {
     setSaving(true)
-    const dia = editDiaVencimento ? parseInt(editDiaVencimento) : null
+    const dia = editDiaVencimento ? parseInt(editDiaVencimento) || null : null
+    const fecha = editDiaFechamento ? parseInt(editDiaFechamento) || null : null
+    if ((dia && (dia < 1 || dia > 31)) || (fecha && (fecha < 1 || fecha > 31))) {
+      setSaving(false)
+      toast({ title: 'Dia inválido', description: 'Vencimento e fechamento vão de 1 a 31.', variant: 'destructive' })
+      return
+    }
 
     const { error: contaError } = await onAtualizarConta(conta.id, {
       nome_banco: editNomeBanco.trim() || conta.nome_banco,
       categoria: editCategoria,
       dia_vencimento: dia,
+      dia_fechamento: fecha,
     })
     if (contaError) {
       setSaving(false)
@@ -178,14 +187,12 @@ export function BancoModal({
     const valor = parseCurrency(valorDisplay)
     if (!descricao.trim()) return setAddError('Informe a descrição.')
     if (valor <= 0) return setAddError('Informe um valor válido.')
-    const pa = parseInt(parcelaAtual)
-    const tp = parseInt(totalParcelas)
-    if (!pa || pa < 1) return setAddError('Parcela atual inválida.')
-    if (!tp || tp < 1) return setAddError('Total de parcelas inválido.')
-    if (pa > tp) return setAddError('Parcela atual não pode ser maior que o total.')
+    const r = resolverParcelamento(conta, parcelamento)
+    if (r.error !== null) return setAddError(r.error)
+    const { error: _, ...parcelas } = r
 
     setAdding(true)
-    const result = await onAddCompra({ descricao: descricao.trim(), valor, parcela_atual: pa, total_parcelas: tp })
+    const result = await onAddCompra({ descricao: descricao.trim(), valor, ...parcelas })
     setAdding(false)
 
     if (result.error) {
@@ -193,8 +200,7 @@ export function BancoModal({
     } else {
       setDescricao('')
       setValorDisplay('')
-      setParcelaAtual('')
-      setTotalParcelas('')
+      setParcelamento(parcelamentoVazio())
       setShowAddForm(false)
     }
   }
@@ -260,12 +266,20 @@ export function BancoModal({
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                     <div className="flex items-center gap-1 text-xs text-slate-400">
                       <CalendarDays className="h-3.5 w-3.5" />
-                      <span>Vence todo dia {conta.dia_vencimento}</span>
+                      <span>
+                        Vence dia {conta.dia_vencimento} · fecha dia {diaFechamento(conta)}
+                        {!fechamentoInformado(conta) && ' (estimado)'}
+                      </span>
                     </div>
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${vencimentoBadge.classe}`}>
                       {vencimentoBadge.texto}
                     </span>
                   </div>
+                )}
+                {conta.dia_vencimento != null && (
+                  <p className="text-xs text-violet-600 mt-1">
+                    Compras de hoje entram na fatura de {formatMesCurto(mesDaFatura(conta, new Date()))}
+                  </p>
                 )}
               </>
             )}
@@ -326,7 +340,7 @@ export function BancoModal({
 
         {/* Campos de edição do banco (categoria + dia) */}
         {modoEdicao && (
-          <div className="px-5 pt-3 pb-3 border-b border-slate-100 shrink-0 grid grid-cols-2 gap-3">
+          <div className="px-5 pt-3 pb-3 border-b border-slate-100 shrink-0 grid grid-cols-3 gap-3">
             <div className="space-y-1">
               <Label className="text-xs text-slate-500">Categoria</Label>
               <Select value={editCategoria} onValueChange={(v) => setEditCategoria(v as CategoriaType)}>
@@ -341,7 +355,7 @@ export function BancoModal({
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-500">Dia de vencimento</Label>
+              <Label className="text-xs text-slate-500">Vence dia</Label>
               <Input
                 type="number"
                 min={1}
@@ -352,6 +366,21 @@ export function BancoModal({
                 placeholder="Opcional"
               />
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-500">Fecha dia</Label>
+              <Input
+                type="number"
+                min={1}
+                max={31}
+                value={editDiaFechamento}
+                onChange={(e) => setEditDiaFechamento(e.target.value)}
+                className="h-8 text-sm border-violet-400 focus-visible:ring-violet-300"
+                placeholder={conta.dia_vencimento ? `~${diaFechamento(conta)}` : 'Opcional'}
+              />
+            </div>
+            <p className="col-span-3 text-[11px] text-slate-400 -mt-1">
+              Compras a partir do dia que fecha vão para a fatura seguinte (&quot;melhor dia de compra&quot; no app do banco).
+            </p>
           </div>
         )}
 
@@ -449,9 +478,14 @@ export function BancoModal({
                       <p className="text-sm font-semibold text-slate-800 truncate">{compra.descricao}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-base font-bold text-slate-900">{formatCurrency(compra.valor)}</span>
-                        {!quitada && (
+                        {status === 'ativa' && (
                           <span className="text-xs text-slate-400">
-                            parcela {Math.max(1, parcela)}/{compra.total_parcelas}
+                            parcela {parcela}/{compra.total_parcelas}
+                          </span>
+                        )}
+                        {status === 'futura' && (
+                          <span className="text-xs font-semibold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded-full">
+                            Começa em {formatMesCurto(mesBaseCompra(compra))}
                           </span>
                         )}
                         {quitada && (
@@ -500,9 +534,9 @@ export function BancoModal({
                   autoFocus
                 />
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="space-y-1 col-span-1">
-                  <Label className="text-xs">Valor parcela</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">Valor da parcela</Label>
                   <div className="relative">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">R$</span>
                     <Input
@@ -514,25 +548,8 @@ export function BancoModal({
                     />
                   </div>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Parcela do mês</Label>
-                  <Input
-                    type="number" min={1} placeholder="4"
-                    value={parcelaAtual}
-                    onChange={(e) => setParcelaAtual(e.target.value)}
-                    className="h-8 text-sm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Total</Label>
-                  <Input
-                    type="number" min={1} placeholder="24"
-                    value={totalParcelas}
-                    onChange={(e) => setTotalParcelas(e.target.value)}
-                    className="h-8 text-sm"
-                  />
-                </div>
               </div>
+              <CamposParcelamento compacto cartao={conta} valor={parcelamento} onChange={setParcelamento} />
               {addError && (
                 <p className="text-xs text-rose-500 bg-rose-50 border border-rose-100 rounded-lg px-2 py-1">{addError}</p>
               )}

@@ -24,6 +24,8 @@ export interface Conta {
   nome_banco: string
   categoria: CategoriaType
   dia_vencimento: number | null
+  /** Dia em que a fatura fecha: compras a partir dele vão para a fatura seguinte. */
+  dia_fechamento?: number | null
   created_at: string
 }
 
@@ -37,6 +39,8 @@ export interface Compra {
   total_parcelas: number
   /** Mês (YYYY-MM-01) em que parcela_atual foi informada. Nulo em compras antigas. */
   mes_inicio?: string | null
+  /** Dia em que a compra foi feita (YYYY-MM-DD). Nulo em compras antigas. */
+  data_compra?: string | null
   created_at: string
 }
 

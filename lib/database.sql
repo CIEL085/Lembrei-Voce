@@ -28,6 +28,8 @@ create table if not exists contas (
   nome_banco text not null,
   categoria text not null default 'Outro',
   dia_vencimento integer,
+  -- compras a partir deste dia vão para a fatura seguinte
+  dia_fechamento integer check (dia_fechamento between 1 and 31),
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
@@ -42,6 +44,8 @@ create table if not exists compras (
   total_parcelas integer not null default 1,
   -- mês em que parcela_atual foi informada; as parcelas avançam a partir dele
   mes_inicio date default date_trunc('month', now())::date,
+  -- dia em que a compra foi feita
+  data_compra date,
   created_at timestamptz default now()
 );
 
